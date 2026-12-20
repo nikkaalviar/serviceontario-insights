@@ -1,7 +1,8 @@
 import sys
 import pandas as pd
 
-raw = pd.read_excel("data/raw/serviceontario_wait_times.xlsx", sheet_name="Jan2016-Sep2022")
-print(raw["Month"].map(type).value_counts())   # use your real header name
-print(raw["Month"].head(10).tolist())
-    
+path = r"data\raw\serviceontario_wait_times.xlsx"
+sheets = pd.read_excel(path, sheet_name=None, header=None)
+for name, df in sheets.items():
+    print(f"\n=== Sheet: {name} shape={df.shape}")
+    print(df.head(15).to_string())
