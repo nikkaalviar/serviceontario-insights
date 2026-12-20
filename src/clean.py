@@ -1,5 +1,6 @@
-# Clean ServiceOntar contact-centre data into one tidy table
+# Clean ServiceOntario contact-centre data into one tidy table
 
+import calendar
 import datetime as dt
 import re
 import sys
@@ -15,7 +16,8 @@ COLUMN_MAP = {
     "calls_handled" : "calls",
     "average_wait_time_minutes" : "avg_wait"
 }
-TOTAL_LABELS = {"nan", ""}
+
+TOTAL_LABELS = {"total", "grand total", "nan", ""}
 
 def normalize_header(name) -> str:
     name = str(name).replace("\xa0", " ").strip().lower()
@@ -50,6 +52,17 @@ def wait_to_minutes(value) -> float:
     except ValueError:
         return float("nan")
 
+MONTH_LOOKUP = {abbr.lower(): i for i, abbr in enumerate(calendar.month_abbr) if abbr}
+
+def month_to_number(value):
+    """Accept a date/Timestamp or text like 'Apr' / 'April' and return 1-12."""
+    
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return pd.NA
+    if isinstance(value, (dt.datetime, dt.date)):
+        return value.month
+    return MONTH_LOOKUP.get(str(value).strip().lower()[:3], pd.NA)
+
 def clean(raw: pd.DataFrame) -> pd.DataFrame:
     df = raw.copy()
     df.columns = [normalize_header(c) for c in df.columns]
@@ -57,9 +70,6 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
     if missing:
         raise KeyError(f"Columns not found: {missing}. Update COLUMN_MAP.")
     df = df[list(COLUMN_MAP)].rename(columns=COLUMN_MAP).dropna(how="all")
-
-    df["month"] = (pd.to_datetime(df["month"], errors="coerce")
-                   .dt.to_period("M").dt.to_timestamp())
     
     df["line_of_business"] = df["line_of_business"].astype(str).str.strip()
 
@@ -69,9 +79,20 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
 
     df["avg_wait_min"] = df.pop("avg_wait").map(wait_to_minutes)
 
-    df = df.dropna(subset=["month", "calls"])
-    df = df.drop_duplicates(subset=["month", "line_of_business"])
-    return df.sort_values(["line_of_business", "month"]).reset_index(drop=True)
+    df["year"] = to_number(df["year"]).astype("Int64")
+    df["month_num"] = df["month"].map(month_to_number).astype("Int64")
+    df = df.dropna(subset=["year", "month_num", "calls"])
+
+    df["period"] = pd.to_datetime(
+        {"year": df["year"].astype("int64"),
+         "month": df["month_num"].astype("int64"),
+         "day": 1}
+    )
+    df["month"] = df["period"].dt.strftime("%b")
+
+    df = df.drop_duplicates(subset=["line_of_business", "period"])
+    df = df.sort_values(["line_of_business", "period"]).reset_index(drop=True)
+    return df.drop(columns=["month_num", "period"])
 
 def main(
         src: str = "data/raw/serviceontario_wait_times.xlsx", 
