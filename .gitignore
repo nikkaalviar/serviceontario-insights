@@ -1,4 +1,6 @@
-.env, 
-.venv/, 
+.env
+.venv/
+__pycache__/
 data/clean/
+*.sql.bak
 notes.txt
